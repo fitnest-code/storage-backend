@@ -14,6 +14,7 @@ import (
 	grpcServer "fitnest-storage-backend/internal/grpc"
 	httpServer "fitnest-storage-backend/internal/http"
 	"fitnest-storage-backend/internal/response"
+	"fitnest-storage-backend/internal/secretsfile"
 	"fitnest-storage-backend/internal/storage"
 	"fitnest-storage-backend/internal/vault"
 )
@@ -21,7 +22,19 @@ import (
 func main() {
 	fmt.Println("[Bootstrap] Starting Fitnest Storage Backend (Go)...")
 
-	// 1. Vault Secret Loading
+	// 1a. Azure Key Vault (Secrets Store CSI mount) takes precedence; Vault below stays as legacy fallback.
+	secretsPath := os.Getenv("SECRETS_FILE")
+	if secretsPath == "" {
+		secretsPath = "/mnt/secrets/secrets.yaml"
+	}
+	if n, err := secretsfile.Load(secretsPath); err != nil {
+		fmt.Printf("[Secrets] Fatal error loading %s: %v\n", secretsPath, err)
+		os.Exit(1)
+	} else if n > 0 {
+		fmt.Printf("[Secrets] Loaded %d secrets from %s\n", n, secretsPath)
+	}
+
+	// 1b. Vault Secret Loading (legacy)
 	vaultAddr := os.Getenv("VAULT_ADDR")
 	roleID := os.Getenv("VAULT_ROLE_ID")
 	secretID := os.Getenv("VAULT_SECRET_ID")
