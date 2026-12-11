@@ -19,7 +19,8 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o storage-backend ./cmd/server
 
 # Final Runtime Stage
-FROM alpine:3.20
+FROM alpine:3.22
+RUN apk upgrade --no-cache
 
 WORKDIR /app
 
