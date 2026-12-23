@@ -90,6 +90,14 @@ func (s *HTTPServer) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if width := storage.VariantWidth(r.URL.Query().Get("w")); width > 0 {
+		localPath = s.svc.EnsureVariant(ctx, localPath, width)
+	}
+
+	// Uploaded files share the origin of the API and the admin panel: they may be shown, never run.
+	w.Header().Set("Content-Type", storage.ContentType(localPath))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
 	// Set cache headers: 1 year immutable
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", url.QueryEscape(filename)))

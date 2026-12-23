@@ -289,9 +289,44 @@ func (s *StorageService) ResolveBlobName(ctx context.Context, fileID string) (bl
 	return id, m, fmt.Errorf("%w: %s", ErrFileNotFound, fileID)
 }
 
+const sharedDownloadTimeout = 60 * time.Second
+
+func isNumericID(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, c := range id {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // EnsureFileCached ensures the file is cached locally on SSD and returns the absolute local path
 func (s *StorageService) EnsureFileCached(ctx context.Context, fileID string) (localPath, filename, contentType string, err error) {
 	id := s.ExtractIDFromURL(fileID)
+
+	// A stored file never changes, so one that is on disk needs no question to Azure. Only number ids: the
+	// folder also holds metadata.json and the smaller copies.
+	if isNumericID(id) {
+		cached := filepath.Join(s.storageDir, id)
+		if _, statErr := os.Stat(cached); statErr == nil {
+			name := "file"
+			if meta := s.GetMetadata(ctx, id); meta != nil && meta.FileName != "" {
+				name = meta.FileName
+			}
+			cType := mime.TypeByExtension(filepath.Ext(name))
+			if cType == "" {
+				cType = "application/octet-stream"
+			}
+			return cached, name, cType, nil
+		}
+	}
+
+	// The download is shared by everyone waiting for this file, so it must not stop when the first one leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedDownloadTimeout)
+	defer cancel()
 
 	// Use Singleflight to deduplicate simultaneous requests for the same uncached file
 	res, err, _ := s.sfg.Do(id, func() (interface{}, error) {
@@ -533,6 +568,9 @@ func (s *StorageService) DeleteFiles(ctx context.Context, paths []string) error 
 		targetLocalPath := filepath.Join(s.storageDir, id)
 		_ = os.Remove(targetLocalPath)
 		_ = os.Remove(targetLocalPath + ".png")
+		for _, w := range variantWidths {
+			_ = os.Remove(variantPath(targetLocalPath, w))
+		}
 
 		blobClient := s.client.ServiceClient().NewContainerClient(s.containerName).NewBlobClient(id)
 		_, _ = blobClient.Delete(ctx, nil)

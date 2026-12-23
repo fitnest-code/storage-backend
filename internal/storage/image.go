@@ -49,6 +49,9 @@ func PrepareImage(srcPath string) (outPath, outName string, size int64, didCompr
 		return "", "", 0, false, ErrInvalidType
 	}
 	if isSVG(head) {
+		if !isSafeSVG(srcPath) {
+			return "", "", 0, false, ErrInvalidType
+		}
 		return srcPath, origName, origSize, false, nil
 	}
 
